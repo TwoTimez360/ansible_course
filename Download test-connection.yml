@@ -1,0 +1,9 @@
+---
+- name: Verify SSH and Ansible connectivity to Ubuntu lab servers
+  hosts: ubuntu_servers
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Verify Ansible can connect and execute Python
+      ansible.builtin.ping:
