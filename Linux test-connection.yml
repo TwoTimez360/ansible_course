@@ -1,6 +1,6 @@
 ---
 - name: Verify SSH and Ansible connectivity to Ubuntu lab servers
-  hosts: ubuntu_servers
+  hosts: linux_servers
   gather_facts: false
   become: false
 
