@@ -1,0 +1,51 @@
+---
+- name: Read-only Ubuntu maintenance report
+  hosts: ubuntu_servers
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Check available package upgrades using existing APT metadata
+      ansible.builtin.command:
+        argv: [apt, list, --upgradable]
+      register: package_updates
+      changed_when: false
+
+    - name: Check root filesystem usage
+      ansible.builtin.command:
+        argv: [df, -h, /]
+      register: disk_usage
+      changed_when: false
+
+    - name: Check memory usage
+      ansible.builtin.command:
+        argv: [free, -h]
+      register: memory_usage
+      changed_when: false
+
+    - name: Check uptime
+      ansible.builtin.command:
+        argv: [uptime, -p]
+      register: system_uptime
+      changed_when: false
+
+    - name: Check important services without modifying them
+      ansible.builtin.command:
+        argv: [systemctl, is-active, "{{ item }}"]
+      loop:
+        - ssh
+        - apache2
+        - docker
+      register: service_status
+      changed_when: false
+      failed_when: false
+
+    - name: Display maintenance report
+      ansible.builtin.debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Upgrades (existing APT cache; no refresh): {{ package_updates.stdout_lines }}"
+          - "Disk: {{ disk_usage.stdout_lines }}"
+          - "Memory: {{ memory_usage.stdout_lines }}"
+          - "Uptime: {{ system_uptime.stdout }}"
+          - "Services: {{ service_status.results | map(attribute='item') | zip(service_status.results | map(attribute='stdout')) | list }}"
