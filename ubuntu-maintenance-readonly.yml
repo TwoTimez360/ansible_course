@@ -59,6 +59,35 @@
       changed_when: false
       failed_when: false
 
+    - name: Build per-host update summary
+      ansible.builtin.set_fact:
+        update_manager: "{{ 'APT' if ansible_facts.os_family == 'Debian' else ('DNF' if ansible_facts.os_family == 'RedHat' else 'unsupported') }}"
+        update_status: >-
+          {% if ansible_facts.os_family == 'Debian' %}
+          {{ 'OK' if apt_updates.rc | default(1) == 0 else 'CHECK FAILED' }}
+          {% elif ansible_facts.os_family == 'RedHat' %}
+          {{ 'OK' if dnf_updates.rc | default(1) in [0, 100] else 'CHECK FAILED' }}
+          {% else %}UNSUPPORTED{% endif %}
+        update_packages: >-
+          {{ (apt_updates.stdout_lines | default([]) | reject('match', '^Listing') | reject('equalto', '') | list)
+             if ansible_facts.os_family == 'Debian'
+             else ((dnf_updates.stdout_lines | default([]) | select('match', '^\S+\.\S+\s+\S+\s+\S+') | list)
+             if ansible_facts.os_family == 'RedHat' else []) }}
+      changed_when: false
+
+    - name: Print per-host update summary
+      ansible.builtin.debug:
+        msg: |-
+          UPDATE SUMMARY | {{ inventory_hostname }} | {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
+          Manager: {{ update_manager }} | Status: {{ update_status | trim }}
+          Available updates (cached): {{ update_packages | length if update_status | trim == 'OK' else 'unknown' }}
+          {% for package in update_packages[:10] %}
+          - {{ package }}
+          {% endfor %}
+          {% if update_packages | length > 10 %}
+          ... and {{ update_packages | length - 10 }} more (see full maintenance report)
+          {% endif %}
+
     - name: Print concise maintenance summary
       ansible.builtin.debug:
         msg: |-
