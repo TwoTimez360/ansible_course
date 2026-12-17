@@ -1,51 +1,77 @@
 ---
-- name: Read-only Ubuntu maintenance report
+- name: Read-only Ubuntu maintenance summary
   hosts: ubuntu_servers
   gather_facts: false
   become: false
+  vars:
+    semaphore_cert_path: /etc/apache2/ssl/semaphore.crt
+    cert_warning_seconds: 2592000  # 30 days
 
   tasks:
-    - name: Check available package upgrades using existing APT metadata
+    - name: List available upgrades from existing APT cache
       ansible.builtin.command:
         argv: [apt, list, --upgradable]
-      register: package_updates
+      register: upgrades
       changed_when: false
+      failed_when: false
 
     - name: Check root filesystem usage
       ansible.builtin.command:
         argv: [df, -h, /]
-      register: disk_usage
+      register: disk
       changed_when: false
 
     - name: Check memory usage
       ansible.builtin.command:
         argv: [free, -h]
-      register: memory_usage
+      register: memory
       changed_when: false
 
     - name: Check uptime
       ansible.builtin.command:
         argv: [uptime, -p]
-      register: system_uptime
+      register: uptime_result
       changed_when: false
 
-    - name: Check important services without modifying them
+    - name: Check critical services
       ansible.builtin.command:
         argv: [systemctl, is-active, "{{ item }}"]
-      loop:
-        - ssh
-        - apache2
-        - docker
-      register: service_status
+      loop: [ssh, apache2, docker]
+      register: services
       changed_when: false
       failed_when: false
 
-    - name: Display maintenance report
+    - name: List failed systemd services
+      ansible.builtin.command:
+        argv: [systemctl, list-units, --failed, --type=service, --no-legend, --plain, --no-pager]
+      register: failed_services
+      changed_when: false
+      failed_when: false
+
+    - name: Check Semaphore certificate expiry date
+      ansible.builtin.command:
+        argv: [openssl, x509, -in, "{{ semaphore_cert_path }}", -noout, -enddate]
+      register: cert_expiry
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether certificate expires within 30 days
+      ansible.builtin.command:
+        argv: [openssl, x509, -in, "{{ semaphore_cert_path }}", -noout, -checkend, "{{ cert_warning_seconds | string }}"]
+      register: cert_warning
+      changed_when: false
+      failed_when: false
+
+    - name: Display concise maintenance summary
       ansible.builtin.debug:
-        msg:
-          - "Host: {{ inventory_hostname }}"
-          - "Upgrades (existing APT cache; no refresh): {{ package_updates.stdout_lines }}"
-          - "Disk: {{ disk_usage.stdout_lines }}"
-          - "Memory: {{ memory_usage.stdout_lines }}"
-          - "Uptime: {{ system_uptime.stdout }}"
-          - "Services: {{ service_status.results | map(attribute='item') | zip(service_status.results | map(attribute='stdout')) | list }}"
+        msg: |-
+          UBUNTU MAINTENANCE | {{ inventory_hostname }}
+          Uptime: {{ uptime_result.stdout }}
+          Root disk: {{ disk.stdout_lines[-1] | default('unavailable') }}
+          Memory: {{ (memory.stdout_lines | select('match', '^Mem:') | list | first) | default('unavailable') }}
+          Available upgrades (cached): {{ (upgrades.stdout_lines | reject('match', '^Listing') | reject('equalto', '') | list | length) if upgrades.rc == 0 else 'check unavailable' }}
+          Critical services: {% for s in services.results %}{{ s.item }}={{ s.stdout | default('unknown') }}{% if not loop.last %}, {% endif %}{% endfor %}
+          Failed systemd services: {{ (failed_services.stdout_lines | length) if failed_services.rc == 0 else 'check unavailable' }}
+          {% if failed_services.rc == 0 and failed_services.stdout_lines | length > 0 %}Failed units: {{ failed_services.stdout_lines | join('; ') }}
+          {% endif %}Semaphore certificate: {{ cert_expiry.stdout | default('unavailable', true) if cert_expiry.rc == 0 else 'unavailable or unreadable' }}
+          Certificate status: {{ 'OK (more than 30 days remaining)' if cert_warning.rc == 0 else ('WARNING (expires within 30 days or expired)' if cert_expiry.rc == 0 else 'UNKNOWN (certificate unreadable)') }}
