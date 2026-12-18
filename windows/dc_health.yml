@@ -287,3 +287,125 @@
     - name: Display DNS validation results
       ansible.builtin.debug:
         var: dns_health.output
+
+    - name: Check Active Directory replication health
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $ErrorActionPreference = 'Stop'
+
+          $warningMinutes = 30
+          $criticalMinutes = 60
+
+          $expectedPartitions = @(
+              'DC=ndhit,DC=net',
+              'CN=Configuration,DC=ndhit,DC=net',
+              'CN=Schema,CN=Configuration,DC=ndhit,DC=net',
+              'DC=DomainDnsZones,DC=ndhit,DC=net',
+              'DC=ForestDnsZones,DC=ndhit,DC=net'
+          )
+
+          $raw = @(repadmin /showrepl localhost /csv)
+          $exitCode = $LASTEXITCODE
+
+          if ($exitCode -ne 0) {
+              throw "Repadmin failed with exit code $exitCode"
+          }
+
+          $records = @(
+              $raw |
+              ConvertFrom-Csv |
+              Where-Object { $_.showrepl_COLUMNS -eq 'showrepl_INFO' }
+          )
+
+          if ($records.Count -eq 0) {
+              throw 'No replication records returned'
+          }
+
+          $now = Get-Date
+
+          foreach ($partition in $expectedPartitions) {
+              $matches = @(
+                  $records |
+                  Where-Object { $_.'Naming Context' -eq $partition }
+              )
+
+              if ($matches.Count -eq 0) {
+                  Write-Output "CRITICAL: Missing replication partition $partition"
+                  continue
+              }
+
+              foreach ($record in $matches) {
+                  $failures = [int]$record.'Number of Failures'
+                  $failureStatus = [int]$record.'Last Failure Status'
+
+                  if ($failures -gt 0) {
+                      Write-Output "CRITICAL: $partition has $failures replication failures (status $failureStatus)"
+                      continue
+                  }
+
+                  try {
+                      $lastSuccess = [datetime]::ParseExact(
+                          $record.'Last Success Time',
+                          'yyyy-MM-dd HH:mm:ss',
+                          [System.Globalization.CultureInfo]::InvariantCulture
+                      )
+                  }
+                  catch {
+                      Write-Output "CRITICAL: Invalid replication timestamp for $partition"
+                      continue
+                  }
+
+                  $ageMinutes = ($now - $lastSuccess).TotalMinutes
+                  $age = [math]::Round($ageMinutes, 1)
+
+                  if ($ageMinutes -lt -5) {
+                      Write-Output "CRITICAL: Future replication timestamp for $partition"
+                  }
+                  elseif ($ageMinutes -ge $criticalMinutes) {
+                      Write-Output "CRITICAL: $partition last replicated $age minutes ago"
+                  }
+                  elseif ($ageMinutes -ge $warningMinutes) {
+                      Write-Output "WARNING: $partition last replicated $age minutes ago"
+                  }
+                  else {
+                      Write-Output "HEALTHY: $partition last replicated $age minutes ago"
+                  }
+              }
+          }
+      register: replication_health
+
+    - name: Display replication health results
+      ansible.builtin.debug:
+        var: replication_health.output
+
+    - name: Identify replication warnings and failures
+      ansible.builtin.set_fact:
+        replication_warnings: >-
+          {{
+            replication_health.output
+            | default([])
+            | select('match', '^WARNING:')
+            | list
+          }}
+        replication_critical: >-
+          {{
+            replication_health.output
+            | default([])
+            | select('match', '^CRITICAL:')
+            | list
+          }}
+
+    - name: Display replication warnings
+      ansible.builtin.debug:
+        msg:
+          - "REPLICATION WARNING on {{ inventory_hostname }}"
+          - "{{ replication_warnings }}"
+      when: replication_warnings | length > 0
+
+    - name: Fail host on critical replication problems
+      ansible.builtin.fail:
+        msg: >-
+          CRITICAL REPLICATION ALERT on {{ inventory_hostname }}:
+          {{ replication_critical | join('; ') }}
+      when: replication_critical | length > 0     
