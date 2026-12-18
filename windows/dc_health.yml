@@ -33,6 +33,7 @@
     - name: Display service status
       ansible.builtin.debug:
         var: dc_services.output
+        
 
     - name: Check CPU memory and disk utilization
       ansible.windows.win_powershell:
@@ -85,3 +86,36 @@
     - name: Display system health
       ansible.builtin.debug:
         var: system_health.output
+
+        - name: Identify health check failures
+      ansible.builtin.set_fact:
+        health_check_errors: >-
+          {{
+            (
+              dc_services.output | default([])
+              | select('search', 'QUERY FAILED|STATE UNKNOWN|STOPPED')
+              | list
+            )
+            +
+            (
+              system_health.output | default([])
+              | select('search', 'Query Failed|QUERY FAILED|UNKNOWN|NO FIXED DISKS')
+              | list
+            )
+          }}
+
+    - name: Display health check warning
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: HEALTH CHECK FAILED"
+          - "Host: {{ inventory_hostname }}"
+          - "Errors: {{ health_check_errors }}"
+      when: health_check_errors | length > 0
+
+    - name: Fail host health check
+      ansible.builtin.fail:
+        msg: >-
+          HEALTH CHECK FAILED on {{ inventory_hostname }}.
+          One or more monitoring checks failed:
+          {{ health_check_errors | join('; ') }}
+      when: health_check_errors | length > 0    
