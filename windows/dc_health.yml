@@ -34,7 +34,6 @@
       ansible.builtin.debug:
         var: dc_services.output
         
-
     - name: Check CPU memory and disk utilization
       ansible.windows.win_powershell:
         script: |
@@ -87,7 +86,7 @@
       ansible.builtin.debug:
         var: system_health.output
 
-        - name: Identify health check failures
+    - name: Identify health check failures
       ansible.builtin.set_fact:
         health_check_errors: >-
           {{
