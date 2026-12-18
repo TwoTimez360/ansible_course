@@ -33,3 +33,35 @@
     - name: Display service status
       ansible.builtin.debug:
         var: dc_services.output
+
+    - name: Check CPU memory and disk utilization
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
+          Write-Output "===== SYSTEM HEALTH ====="
+          Write-Output "Server: $env:COMPUTERNAME"
+
+          # CPU utilization
+          try {
+              $cpu = Get-CimInstance Win32_Processor |
+                  Measure-Object -Property LoadPercentage -Average
+
+              if ($null -ne $cpu.Average) {
+                  Write-Output "CPU Usage: $([math]::Round($cpu.Average, 1))%"
+              }
+              else {
+                  Write-Output "CPU Usage: UNKNOWN"
+              }
+          }
+          catch {
+              Write-Output "CPU Usage: QUERY FAILED - $($_.Exception.Message)"
+          }
+
+          # Memory utilization
+          try {
+              $os = Get-CimInstance Win32_OperatingSystem
+
+              if ($os.TotalVisibleMemorySize -gt 0) {
