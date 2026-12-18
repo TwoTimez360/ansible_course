@@ -38,30 +38,50 @@
       ansible.windows.win_powershell:
         script: |
           $Ansible.Changed = $false
-          $ErrorActionPreference = "Stop"
-          $ProgressPreference = "SilentlyContinue"
+          $ProgressPreference = 'SilentlyContinue'
 
-          Write-Output "===== SYSTEM HEALTH ====="
-          Write-Output "Server: $env:COMPUTERNAME"
-
-          # CPU utilization
           try {
-              $cpu = Get-CimInstance Win32_Processor |
-                  Measure-Object -Property LoadPercentage -Average
+              $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop
+              $average = ($cpu | Measure-Object LoadPercentage -Average).Average
+              Write-Output "CPU Usage: $([math]::Round($average, 1))%"
+          }
+          catch {
+              Write-Output "CPU Query Failed: $($_.Exception.Message)"
+          }
 
-              if ($null -ne $cpu.Average) {
-                  Write-Output "CPU Usage: $([math]::Round($cpu.Average, 1))%"
+          try {
+              $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+              $total = [double]$os.TotalVisibleMemorySize
+              $free = [double]$os.FreePhysicalMemory
+
+              if ($total -gt 0) {
+                  $used = [math]::Round((1 - ($free / $total)) * 100, 1)
+                  Write-Output "Memory Usage: $used%"
               }
               else {
-                  Write-Output "CPU Usage: UNKNOWN"
+                  Write-Output "Memory Usage: UNKNOWN"
               }
           }
           catch {
-              Write-Output "CPU Usage: QUERY FAILED - $($_.Exception.Message)"
+              Write-Output "Memory Query Failed: $($_.Exception.Message)"
           }
 
-          # Memory utilization
           try {
-              $os = Get-CimInstance Win32_OperatingSystem
+              $disks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction Stop
 
-              if ($os.TotalVisibleMemorySize -gt 0) {
+              foreach ($disk in $disks) {
+                  if ($disk.Size -gt 0) {
+                      $freeGB = [math]::Round($disk.FreeSpace / 1GB, 2)
+                      $freePct = [math]::Round(($disk.FreeSpace / $disk.Size) * 100, 1)
+                      Write-Output "Drive $($disk.DeviceID): $freeGB GB free ($freePct%)"
+                  }
+              }
+          }
+          catch {
+              Write-Output "Disk Query Failed: $($_.Exception.Message)"
+          }
+      register: system_health
+
+    - name: Display system health
+      ansible.builtin.debug:
+        var: system_health.output
