@@ -159,3 +159,7 @@
               }
           }
       register: dns_health
+
+    - name: Display DNS validation results
+      ansible.builtin.debug:
+        var: dns_health.output
