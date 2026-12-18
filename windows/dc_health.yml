@@ -1,43 +1,29 @@
----
-- name: Domain Controller Health Monitoring
-  hosts: windows_domain_controllers
-  gather_facts: false
-
-  tasks:
     - name: Check critical AD services
       ansible.windows.win_powershell:
         script: |
           $Ansible.Changed = $false
-
           $services = @("NTDS", "DNS", "Netlogon", "Kdc")
 
           foreach ($service in $services) {
               $result = sc.exe query $service
+              $exitCode = $LASTEXITCODE
 
-              $state = ($result | Select-String "STATE").ToString().Trim()
+              if ($exitCode -ne 0) {
+                  Write-Output "$service : QUERY FAILED (Exit Code $exitCode)"
+                  continue
+              }
 
-              Write-Output "$service : $state"
+              $state = $result | Select-String "STATE"
+
+              if ($state) {
+                  Write-Output "$service : $($state.ToString().Trim())"
+              }
+              else {
+                  Write-Output "$service : STATE UNKNOWN"
+              }
           }
       register: dc_services
 
     - name: Display service status
       ansible.builtin.debug:
         var: dc_services.output
-    - name: Display service status
-      ansible.builtin.debug:
-        msg: >-
-          {{ inventory_hostname }} |
-          {{ item.item }} |
-          {{ item.services[0].state
-             if item.services | length > 0
-             else 'NOT FOUND' }}
-      loop: "{{ dc_services.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-
-    - name: Check CPU, memory and disk utilization
-      ansible.windows.win_powershell:
-        script: |
-          $Ansible.Changed = $false
-
-          $cpu = Get-Cim
