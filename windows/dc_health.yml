@@ -87,16 +87,140 @@
         var: system_health.output
         
     - name: Evaluate resource thresholds
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $ErrorActionPreference = 'Stop'
+
+          $cpuWarning = 85
+          $cpuCritical = 95
+          $memoryWarning = 90
+          $memoryCritical = 95
+          $diskWarning = 15
+          $diskCritical = 10
+
+          try {
+              $processors = Get-CimInstance Win32_Processor
+              $cpu = ($processors |
+                  Measure-Object -Property LoadPercentage -Average).Average
+
+              if ($null -eq $cpu) {
+                  throw 'CPU utilization unavailable'
+              }
+
+              if ($cpu -ge $cpuCritical) {
+                  Write-Output "CRITICAL: CPU utilization $cpu%"
+              }
+              elseif ($cpu -ge $cpuWarning) {
+                  Write-Output "WARNING: CPU utilization $cpu%"
+              }
+              else {
+                  Write-Output "HEALTHY: CPU utilization $cpu%"
+              }
+          }
+          catch {
+              Write-Output "CRITICAL: CPU query failed - $($_.Exception.Message)"
+          }
+
+          try {
+              $os = Get-CimInstance Win32_OperatingSystem
+
+              $total = [double]$os.TotalVisibleMemorySize
+              $free = [double]$os.FreePhysicalMemory
+
+              if ($total -le 0) {
+                  throw 'Memory capacity unavailable'
+              }
+
+              $memory = [math]::Round(
+                  (1 - ($free / $total)) * 100, 1
+              )
+
+              if ($memory -ge $memoryCritical) {
+                  Write-Output "CRITICAL: Memory utilization $memory%"
+              }
+              elseif ($memory -ge $memoryWarning) {
+                  Write-Output "WARNING: Memory utilization $memory%"
+              }
+              else {
+                  Write-Output "HEALTHY: Memory utilization $memory%"
+              }
+          }
+          catch {
+              Write-Output "CRITICAL: Memory query failed - $($_.Exception.Message)"
+          }
+
+          try {
+              $disks = @(
+                  Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'
+              )
+
+              if ($disks.Count -eq 0) {
+                  throw 'No fixed disks returned'
+              }
+
+              foreach ($disk in $disks) {
+                  $drive = $disk.DeviceID
+
+                  if ($disk.Size -le 0) {
+                      Write-Output "CRITICAL: Drive $drive capacity unavailable"
+                      continue
+                  }
+
+                  $freePercent = [math]::Round(
+                      ($disk.FreeSpace / $disk.Size) * 100, 1
+                  )
+
+                  if ($freePercent -le $diskCritical) {
+                      Write-Output "CRITICAL: Drive $drive has $freePercent% free"
+                  }
+                  elseif ($freePercent -le $diskWarning) {
+                      Write-Output "WARNING: Drive $drive has $freePercent% free"
+                  }
+                  else {
+                      Write-Output "HEALTHY: Drive $drive has $freePercent% free"
+                  }
+              }
+          }
+          catch {
+              Write-Output "CRITICAL: Disk query failed - $($_.Exception.Message)"
+          }
+      register: resource_thresholds
+
+    - name: Display resource threshold results
+      ansible.builtin.debug:
+        var: resource_thresholds.output
+
+    - name: Identify resource warnings and critical alerts
       ansible.builtin.set_fact:
-        resource_warnings: >-
+        resource_warning_messages: >-
           {{
-            (
-              system_health.output
-              | select('search', 'CPU Usage:|Memory Usage:|Drive ')
-              | list
-            )
+            resource_thresholds.output
+            | default([])
+            | select('match', '^WARNING:')
+            | list
           }}
-          
+        resource_critical_messages: >-
+          {{
+            resource_thresholds.output
+            | default([])
+            | select('match', '^CRITICAL:')
+            | list
+          }}
+
+    - name: Display resource warnings
+      ansible.builtin.debug:
+        msg:
+          - "RESOURCE WARNING on {{ inventory_hostname }}"
+          - "{{ resource_warning_messages }}"
+      when: resource_warning_messages | length > 0
+
+    - name: Fail host on critical resource thresholds
+      ansible.builtin.fail:
+        msg: >-
+          CRITICAL RESOURCE ALERT on {{ inventory_hostname }}:
+          {{ resource_critical_messages | join('; ') }}
+      when: resource_critical_messages | length > 0
     - name: Identify health check failures
       ansible.builtin.set_fact:
         health_check_errors: >-
