@@ -1,0 +1,34 @@
+---
+- name: Domain Controller Health Monitoring
+  hosts: windows_domain_controllers
+  gather_facts: false
+
+  tasks:
+    - name: Check critical AD services
+      ansible.windows.win_service_info:
+        name: "{{ item }}"
+      loop:
+        - NTDS
+        - DNS
+        - Netlogon
+        - Kdc
+      register: dc_services
+
+    - name: Display service status
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} |
+          {{ item.item }} |
+          {{ item.services[0].state
+             if item.services | length > 0
+             else 'NOT FOUND' }}
+      loop: "{{ dc_services.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Check CPU, memory and disk utilization
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+
+          $cpu = Get-Cim
