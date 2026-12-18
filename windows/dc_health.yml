@@ -129,3 +129,48 @@
           One or more monitoring checks failed:
           {{ health_check_errors | join('; ') }}
       when: health_check_errors | length > 0    
+
+    - name: Validate Active Directory DNS records
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $ErrorActionPreference = 'Stop'
+
+          $dnsServers = @('10.0.30.20', '10.0.30.21')
+
+          $dcRecords = @(
+              @{ Name = 'NDHIT-DC-01.ndhit.net'; IP = '10.0.30.20' },
+              @{ Name = 'NDHIT-DC-02.ndhit.net'; IP = '10.0.30.21' }
+          )
+
+          $srvRecords = @(
+              @{ Name = '_ldap._tcp.dc._msdcs.ndhit.net'; Port = 389 },
+              @{ Name = '_kerberos._tcp.ndhit.net'; Port = 88 }
+          )
+
+          $expectedHosts = @(
+              'ndhit-dc-01.ndhit.net',
+              'ndhit-dc-02.ndhit.net'
+          )
+
+          foreach ($server in $dnsServers) {
+
+              Write-Output "===== DNS SERVER: $server ====="
+
+              foreach ($record in $dcRecords) {
+                  try {
+                      $answers = @(
+                          Resolve-DnsName -Name $record.Name `
+                              -Type A -Server $server `
+                              -DnsOnly -ErrorAction Stop |
+                          Where-Object {
+                              $_.Type -eq 'A' -and
+                              $_.Name -eq $record.Name
+                          }
+                      )
+
+                      $ips = @($answers | ForEach-Object { $_.IPAddress })
+
+                      if ($ips.Count -eq 1 -and
+                          $ips[0] -eq $record.IP) {
+                          Write-Output "DNS PASS: $($record.Name) =
