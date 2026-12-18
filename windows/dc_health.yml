@@ -5,15 +5,24 @@
 
   tasks:
     - name: Check critical AD services
-      ansible.windows.win_service_info:
-        name: "{{ item }}"
-      loop:
-        - NTDS
-        - DNS
-        - Netlogon
-        - Kdc
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+
+          $services = @("NTDS", "DNS", "Netlogon", "Kdc")
+
+          foreach ($service in $services) {
+              $result = sc.exe query $service
+
+              $state = ($result | Select-String "STATE").ToString().Trim()
+
+              Write-Output "$service : $state"
+          }
       register: dc_services
 
+    - name: Display service status
+      ansible.builtin.debug:
+        var: dc_services.output
     - name: Display service status
       ansible.builtin.debug:
         msg: >-
