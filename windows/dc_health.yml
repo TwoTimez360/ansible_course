@@ -85,7 +85,18 @@
     - name: Display system health
       ansible.builtin.debug:
         var: system_health.output
-
+        
+    - name: Evaluate resource thresholds
+      ansible.builtin.set_fact:
+        resource_warnings: >-
+          {{
+            (
+              system_health.output
+              | select('search', 'CPU Usage:|Memory Usage:|Drive ')
+              | list
+            )
+          }}
+          
     - name: Identify health check failures
       ansible.builtin.set_fact:
         health_check_errors: >-
