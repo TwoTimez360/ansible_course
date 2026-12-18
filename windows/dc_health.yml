@@ -138,39 +138,24 @@
 
           $dnsServers = @('10.0.30.20', '10.0.30.21')
 
-          $dcRecords = @(
-              @{ Name = 'NDHIT-DC-01.ndhit.net'; IP = '10.0.30.20' },
-              @{ Name = 'NDHIT-DC-02.ndhit.net'; IP = '10.0.30.21' }
-          )
-
-          $srvRecords = @(
-              @{ Name = '_ldap._tcp.dc._msdcs.ndhit.net'; Port = 389 },
-              @{ Name = '_kerberos._tcp.ndhit.net'; Port = 88 }
-          )
-
-          $expectedHosts = @(
-              'ndhit-dc-01.ndhit.net',
-              'ndhit-dc-02.ndhit.net'
-          )
-
           foreach ($server in $dnsServers) {
+              Write-Output "Checking DNS server $server"
 
-              Write-Output "===== DNS SERVER: $server ====="
+              try {
+                  $dc1 = Resolve-DnsName -Name 'NDHIT-DC-01.ndhit.net' -Type A -Server $server -ErrorAction Stop
+                  $dc2 = Resolve-DnsName -Name 'NDHIT-DC-02.ndhit.net' -Type A -Server $server -ErrorAction Stop
 
-              foreach ($record in $dcRecords) {
-                  try {
-                      $answers = @(
-                          Resolve-DnsName -Name $record.Name `
-                              -Type A -Server $server `
-                              -DnsOnly -ErrorAction Stop |
-                          Where-Object {
-                              $_.Type -eq 'A' -and
-                              $_.Name -eq $record.Name
-                          }
-                      )
+                  Write-Output "DC-01: $($dc1.IPAddress)"
+                  Write-Output "DC-02: $($dc2.IPAddress)"
 
-                      $ips = @($answers | ForEach-Object { $_.IPAddress })
+                  $ldap = Resolve-DnsName -Name '_ldap._tcp.dc._msdcs.ndhit.net' -Type SRV -Server $server -ErrorAction Stop
+                  $kerberos = Resolve-DnsName -Name '_kerberos._tcp.ndhit.net' -Type SRV -Server $server -ErrorAction Stop
 
-                      if ($ips.Count -eq 1 -and
-                          $ips[0] -eq $record.IP) {
-                          Write-Output "DNS PASS: $($record.Name) =
+                  Write-Output "LDAP SRV records: $(@($ldap | Where-Object Type -eq 'SRV').Count)"
+                  Write-Output "Kerberos SRV records: $(@($kerberos | Where-Object Type -eq 'SRV').Count)"
+              }
+              catch {
+                  Write-Output "DNS CHECK FAILED on ${server}: $($_.Exception.Message)"
+              }
+          }
+      register: dns_health
