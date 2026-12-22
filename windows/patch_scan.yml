@@ -1,0 +1,24 @@
+---
+- name: Scan for available Windows updates
+  hosts: windows_patch_targets
+  gather_facts: false
+
+  tasks:
+    - name: Search for available Windows updates
+      ansible.windows.win_updates:
+        category_names:
+          - CriticalUpdates
+          - SecurityUpdates
+          - UpdateRollups
+        state: searched
+      register: update_scan
+
+    - name: Display available updates
+      ansible.builtin.debug:
+        var: update_scan.updates
+
+    - name: Display update summary
+      ansible.builtin.debug:
+        msg:
+          - "Server: {{ inventory_hostname }}"
+          - "Updates found: {{ update_scan.found_update_count | default(0) }}"
