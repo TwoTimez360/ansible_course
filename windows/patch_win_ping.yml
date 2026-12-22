@@ -13,3 +13,8 @@
           $Ansible.Changed = $false
           whoami
           whoami /groups
+      register: patch_security_context
+
+    - name: Show patch account security context
+      ansible.builtin.debug:
+        var: patch_security_context.output
