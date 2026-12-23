@@ -10,7 +10,7 @@
 
     - name: Display patch account privileges
       ansible.builtin.debug:
-      var: patch_identity
+        var: patch_identity
       
     - name: Search for available Windows updates
       ansible.windows.win_updates:
