@@ -10,7 +10,11 @@
 
     - name: Display patch account privileges
       ansible.builtin.debug:
-        var: patch_identity
+        msg:
+          - "Groups: {{ patch_identity.groups | map(attribute='account_name') | list }}"
+          - "Rights: {{ patch_identity.rights }}"
+          - "Privileges: {{ patch_identity.privileges }}"
+          - "Integrity: {{ patch_identity.label.account_name }}"
       
     - name: Search for available Windows updates
       ansible.windows.win_updates:
