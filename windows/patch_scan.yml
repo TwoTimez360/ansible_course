@@ -4,6 +4,14 @@
   gather_facts: false
 
   tasks:
+    - name: Check patch account privileges
+      ansible.windows.win_whoami:
+      register: patch_identity
+
+    - name: Display patch account privileges
+      ansible.builtin.debug:
+      var: patch_identity
+      
     - name: Search for available Windows updates
       ansible.windows.win_updates:
         category_names:
